@@ -551,6 +551,7 @@ class Prevision:
 
 
 def prevoir(ca_mensuel: pd.Series, horizon: int = 3) -> Prevision:
+    ca_mensuel = ca_mensuel.sort_index()  # ordre chronologique strict : t = 0, 1, 2… suit le calendrier
     n = len(ca_mensuel)
     t = np.arange(n).reshape(-1, 1)
     y = ca_mensuel.to_numpy(dtype=float)
@@ -586,15 +587,19 @@ def _mise_en_page(fig: go.Figure, hauteur: int = 420) -> go.Figure:
     fig.update_layout(
         height=hauteur,
         separators=", ",  # décimale = virgule, milliers = espace
-        margin=dict(l=10, r=10, t=40, b=10),
+        # Titre en haut du cadre, légende juste au-dessus de la zone de tracé : la marge
+        # supérieure de 95 px laisse un espace dédié à chacun, sans chevauchement.
+        margin=dict(t=95, b=40, l=40, r=20),
+        title=dict(y=0.95, yanchor="top", x=0, xanchor="left", font=dict(size=16)),
         legend=dict(orientation="h", yanchor="bottom", y=1.02, xanchor="left", x=0),
         hoverlabel=dict(font_size=13),
         plot_bgcolor="rgba(0,0,0,0)",
         paper_bgcolor="rgba(0,0,0,0)",
         font=dict(family="Inter, Segoe UI, sans-serif", size=13),
     )
-    fig.update_yaxes(gridcolor="rgba(128,128,128,0.18)", zeroline=False)
-    fig.update_xaxes(showgrid=False)
+    # automargin : la marge s'élargit si les libellés d'axe (montants, noms de produits) dépassent
+    fig.update_yaxes(gridcolor="rgba(128,128,128,0.18)", zeroline=False, automargin=True)
+    fig.update_xaxes(showgrid=False, automargin=True)
     return fig
 
 
@@ -631,7 +636,7 @@ def graphique_top_produits(df: pd.DataFrame, top: int = 10) -> go.Figure:
 def graphique_categories(df: pd.DataFrame) -> go.Figure:
     par_cat = df.groupby("Categorie")["Chiffre_Affaires"].sum().sort_values(ascending=False)
     fig = go.Figure(go.Pie(
-        labels=par_cat.index, values=par_cat.values, hole=0.55, sort=False,
+        labels=par_cat.index, values=par_cat.values, hole=0.55, sort=False, automargin=True,
         marker=dict(colors=PALETTE_CATEGORIES[: len(par_cat)], line=dict(color="white", width=2)),
         texttemplate="%{label}<br>%{percent:.1%}",
         hovertemplate="<b>%{label}</b><br>CA : %{value:,.0f} €<br>Part : %{percent:.1%}<extra></extra>",
@@ -671,6 +676,9 @@ def graphique_prevision(p: Prevision) -> go.Figure:
                     hovertemplate="%{x}<br>Prévision : %{y:,.0f} €<br>Prudent : %{customdata[0]:,.0f} €"
                                   "<br>Optimiste : %{customdata[1]:,.0f} €<extra></extra>")
     fig.add_vline(x=len(x_hist) - 1, line=dict(color="rgba(128,128,128,0.5)", dash="dot", width=1))
+    # Axe catégoriel : sans ordre explicite, Plotly classe les mois dans l'ordre où il les rencontre
+    # (la bande de confiance, tracée en premier, placerait les mois prévus à gauche de l'historique).
+    fig.update_xaxes(categoryorder="array", categoryarray=x_hist + x_fut)
     fig.update_yaxes(ticksuffix=" €", tickformat=",.0f", rangemode="tozero")
     fig.update_layout(title="Chiffre d'affaires mensuel : historique et projection à 3 mois")
     return _mise_en_page(fig, hauteur=460)
@@ -793,8 +801,8 @@ def section_kpis(df: pd.DataFrame) -> None:
 
 def mensualiser(df: pd.DataFrame) -> pd.DataFrame:
     mensuel = df.groupby(df["Date"].dt.to_period("M"))[["Chiffre_Affaires", "Marge_Brute"]].sum()
-    periode = pd.period_range(mensuel.index.min(), mensuel.index.max(), freq="M")
-    return mensuel.reindex(periode, fill_value=0.0)
+    periode = pd.period_range(mensuel.index.min(), mensuel.index.max(), freq="M")  # croissant, sans trou
+    return mensuel.reindex(periode, fill_value=0.0).sort_index()
 
 
 def onglet_evolution(df: pd.DataFrame, mensuel: pd.DataFrame) -> None:
